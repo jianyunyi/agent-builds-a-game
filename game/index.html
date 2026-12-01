@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prism Break — a one-file arcade</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080c19; }
+  body { display: grid; place-items: center; }
+  canvas { display: block; width: min(100vw, 177.7778vh); height: min(100vh, 56.25vw); touch-action: none; }
+  button { position: absolute; left: -9999px; }
+  button:focus { left: 20px; top: 20px; padding: 16px; z-index: 2; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1920" height="1080" tabindex="0" aria-label="Prism Break. Move with mouse, touch, arrows or A and D. Space to start or pause. R to restart."></canvas>
+<button id="toggle">Start / pause game</button>
+<script>
+'use strict';
+// PRISM BREAK — the entire arcade lives in this file.
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const params = new URLSearchParams(location.search);
+const auto = params.get('auto') === '1';
+const capture = params.get('capture') === '1';
+const W = 1920, H = 1080;
+const field = { x: 96, y: 246, w: 1284, h: 682 };
+const palette = ['#ff729e', '#ffad72', '#f5e58d', '#73e4c9', '#7da6ff'];
+const keys = new Set();
+let mode = 'menu', score = 0, lives = 3, combo = 0, best = 0;
+let bricks = [], particles = [], trail = [], rings = [];
+let time = 0, shake = 0, serveDelay = 0, endDelay = 0, hits = 0;
+let paddle = { x: 738, y: 866, w: 176, h: 16 };
+let ball = { x: 738, y: 838, vx: 330, vy: -690, r: 10 };
+try { best = Number(localStorage.getItem('prism-best')) || 0; } catch {}
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+
+function reset() {
+  score = 0; lives = 3; combo = 0; hits = 0;
+  particles = []; trail = []; rings = []; endDelay = 0;
+  bricks = Array.from({ length: 50 }, (_, i) => ({
+    x: field.x + 36 + (i % 10) * 122,
+    y: field.y + 57 + Math.floor(i / 10) * 51,
+    w: 112, h: 35, color: palette[Math.floor(i / 10)], alive: true
+  }));
+  paddle.x = field.x + field.w / 2;
+  serve();
+}
+
+function serve() {
+  ball = { x: paddle.x, y: paddle.y - 24, vx: 330, vy: -690, r: 10 };
+  serveDelay = 0.65; trail = []; combo = 0;
+}
+
+function toggle() {
+  if (mode === 'menu' || mode === 'won' || mode === 'lost') {
+    reset(); mode = 'playing';
+  } else mode = mode === 'paused' ? 'playing' : 'paused';
+}
+
+function burst(x, y, color) {
+  rings.push({ x, y, color, life: 0.45 });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + hits * 0.3;
+    const speed = 80 + ((i * 47) % 220);
+    particles.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+      life: 0.45 + (i % 4) * 0.1, color });
+  }
+}
+
+function finish(result) {
+  mode = result; endDelay = 0;
+  best = Math.max(score, best);
+  try { localStorage.setItem('prism-best', best); } catch {}
+}
+
+// The demo predicts the landing point, including reflections at the walls.
+function botTarget() {
+  if (ball.vy <= 0) return ball.x;
+  const landingTime = Math.max(0, (paddle.y - ball.r - ball.y) / ball.vy);
+  const left = field.x + ball.r, span = field.w - ball.r * 2;
+  let x = (ball.x + ball.vx * landingTime - left) % (2 * span);
+  if (x < 0) x += 2 * span;
+  const landing = left + (x > span ? 2 * span - x : x);
+  return landing + Math.sin(hits * 1.7 + time * 0.7) * 40;
+}
+
+function update(dt) {
+  time += dt;
+  particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 170 * dt; p.life -= dt; });
+  particles = particles.filter(p => p.life > 0);
+  rings.forEach(r => r.life -= dt); rings = rings.filter(r => r.life > 0);
+  shake = Math.max(0, shake - dt * 30);
+  if (mode !== 'playing') {
+    if (auto && (mode === 'won' || mode === 'lost') && (endDelay += dt) > 2) toggle();
+    return;
+  }
+  if (auto) paddle.x += clamp(botTarget() - paddle.x, -1500 * dt, 1500 * dt);
+  else {
+    const direction = Number(keys.has('ArrowRight') || keys.has('d')) - Number(keys.has('ArrowLeft') || keys.has('a'));
+    paddle.x += direction * 1050 * dt;
+  }
+  paddle.x = clamp(paddle.x, field.x + paddle.w / 2 + 6, field.x + field.w - paddle.w / 2 - 6);
+  if (serveDelay > 0) { serveDelay -= dt; ball.x = paddle.x; return; }
+  // Small physics steps prevent the fast ball from skipping a brick.
+  const steps = 4;
+  for (let s = 0; s < steps; s++) {
+    const previousX = ball.x, previousY = ball.y;
+    ball.x += ball.vx * dt / steps; ball.y += ball.vy * dt / steps;
+    if (ball.x < field.x + ball.r) { ball.x = field.x + ball.r; ball.vx = Math.abs(ball.vx); }
+    if (ball.x > field.x + field.w - ball.r) { ball.x = field.x + field.w - ball.r; ball.vx = -Math.abs(ball.vx); }
+    if (ball.y < field.y + ball.r) { ball.y = field.y + ball.r; ball.vy = Math.abs(ball.vy); }
+    if (ball.vy > 0 && ball.y + ball.r >= paddle.y && previousY + ball.r <= paddle.y + 4 && Math.abs(ball.x - paddle.x) < paddle.w / 2 + ball.r) {
+      const angle = clamp((ball.x - paddle.x) / (paddle.w / 2), -0.9, 0.9) * 1.08;
+      const speed = Math.min(1080, Math.hypot(ball.vx, ball.vy) + 14);
+      ball.vx = Math.sin(angle) * speed; ball.vy = -Math.cos(angle) * speed;
+      ball.y = paddle.y - ball.r; combo = 0;
+      rings.push({ x: ball.x, y: paddle.y, color: '#8cfff0', life: 0.25 });
+    }
+    for (const b of bricks) {
+      if (!b.alive || ball.x + ball.r < b.x || ball.x - ball.r > b.x + b.w || ball.y + ball.r < b.y || ball.y - ball.r > b.y + b.h) continue;
+      b.alive = false; hits++; combo++; score += 100 + Math.min(combo - 1, 9) * 25;
+      if (previousX + ball.r <= b.x || previousX - ball.r >= b.x + b.w) ball.vx *= -1;
+      else ball.vy *= -1;
+      burst(b.x + b.w / 2, b.y + b.h / 2, b.color); shake = 3.5;
+      if (hits === bricks.length) finish('won');
+      break;
+    }
+    if (ball.y > field.y + field.h + 30) {
+      lives--; if (lives === 0) finish('lost'); else serve();
+      break;
+    }
+  }
+  trail.unshift({ x: ball.x, y: ball.y }); if (trail.length > 18) trail.pop();
+}
+
+function rect(x, y, w, h, r, fill, stroke) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
+}
+
+function text(value, x, y, size, color = '#eaf0ff', weight = 400, font = 'sans-serif') {
+  ctx.fillStyle = color; ctx.font = `${weight} ${size}px ${font}`; ctx.fillText(value, x, y);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#10162a'); bg.addColorStop(0.6, '#090e1c'); bg.addColorStop(1, '#15132a');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#ffffff04'; ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  text('A ONE-FILE ARCADE', 96, 72, 18, '#8b9ab9', 700, 'monospace');
+  text('PRISM', 91, 174, 88, '#f2f4ff', 900);
+  text('BREAK', 405, 174, 88, '#8cfff0', 900);
+  text('Find your angle. Break the spectrum.', 101, 213, 22, '#8798b8');
+  rect(1510, 106, 310, 48, 24, auto ? '#133f3c' : '#1a243a', auto ? '#357c71' : '#34415c');
+  ctx.beginPath(); ctx.arc(1537, 130, 5, 0, Math.PI * 2); ctx.fillStyle = '#8cfff0'; ctx.fill();
+  text(auto ? 'AUTOPLAY / BOT ONLINE' : 'READY / PLAYER ONE', 1554, 137, 17, '#b9f9ec', 700, 'monospace');
+  rect(field.x, field.y, field.w, field.h, 20, '#090f20', '#2c3b59');
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(field.x + 1, field.y + 1, field.w - 2, field.h - 2, 20); ctx.clip();
+  ctx.translate(Math.sin(time * 91) * shake, Math.cos(time * 73) * shake);
+  for (let x = field.x + 30; x < field.x + field.w; x += 40) {
+    for (let y = field.y + 25; y < field.y + field.h; y += 40) {
+      ctx.fillStyle = '#42516e35'; ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    ctx.shadowColor = b.color; ctx.shadowBlur = 12;
+    rect(b.x, b.y, b.w, b.h, 5, b.color);
+    ctx.shadowBlur = 0;
+    rect(b.x + 3, b.y + 3, b.w - 6, 5, 2, '#ffffff30');
+  }
+  rings.forEach(r => {
+    ctx.globalAlpha = r.life * 1.6; ctx.strokeStyle = r.color; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(r.x, r.y, (0.5 - r.life) * 110, 0, Math.PI * 2); ctx.stroke();
+  });
+  particles.forEach(p => { ctx.globalAlpha = Math.min(1, p.life * 2); rect(p.x, p.y, 5, 5, 1, p.color); });
+  ctx.globalAlpha = 1;
+  trail.forEach((p, i) => {
+    ctx.globalAlpha = (1 - i / trail.length) * 0.35;
+    ctx.beginPath(); ctx.arc(p.x, p.y, ball.r * (1 - i / trail.length), 0, Math.PI * 2);
+    ctx.fillStyle = '#a8fff4'; ctx.fill();
+  });
+  ctx.globalAlpha = 1; ctx.shadowColor = '#6fffe4'; ctx.shadowBlur = 22;
+  rect(paddle.x - paddle.w / 2, paddle.y, paddle.w, paddle.h, 8, '#91ffed');
+  ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.shadowBlur = 0;
+  rect(field.x + 1, field.y + field.h - 3, field.w - 2, 2, 0, '#ff729e60');
+  ctx.restore();
+  drawSidebar();
+  text('MOVE', 98, 987, 16, '#7185a8', 700, 'monospace');
+  text('Mouse / touch / A D / ← →', 172, 987, 20, '#c3cce0');
+  text('SPACE', 715, 987, 16, '#7185a8', 700, 'monospace');
+  text('Start / pause', 790, 987, 20, '#c3cce0');
+  text('R', 1085, 987, 16, '#7185a8', 700, 'monospace');
+  text('Restart', 1115, 987, 20, '#c3cce0');
+  text('BUILT FROM ONE PROMPT', 96, 1044, 15, '#536581', 700, 'monospace');
+  text('NO LIBRARIES. JUST PLAY.', 1504, 1044, 15, '#536581', 700, 'monospace');
+  if (mode !== 'playing') drawOverlay();
+}
+
+function drawSidebar() {
+  const x = 1430;
+  rect(x, 246, 394, 682, 20, '#111a2d', '#273651');
+  text('YOUR SCORE', x + 34, 296, 17, '#8193b5', 700, 'monospace');
+  text(String(score).padStart(5, '0'), x + 28, 382, 76, '#f1f5ff', 700, 'monospace');
+  text('BEST', x + 34, 428, 15, '#7185a8', 700, 'monospace');
+  text(String(Math.max(best, score)).padStart(5, '0'), x + 235, 428, 22, '#b6c4df', 700, 'monospace');
+  rect(x + 34, 464, 326, 1, 0, '#2a3650');
+  text('SPECTRUM CLEARED', x + 34, 509, 16, '#8193b5', 700, 'monospace');
+  text(`${hits}`, x + 34, 565, 43, '#8cfff0', 700, 'monospace');
+  text('/ 50', x + 105, 565, 25, '#6a7e9e', 400, 'monospace');
+  rect(x + 34, 590, 326, 6, 3, '#26334a');
+  if (hits) rect(x + 34, 590, 326 * hits / 50, 6, 3, '#8cfff0');
+  text('LIVES', x + 34, 658, 16, '#8193b5', 700, 'monospace');
+  for (let i = 0; i < 3; i++) rect(x + 34 + i * 53, 682, 39, 13, 6, i < lives ? '#ff82a7' : '#2b344a');
+  text('COMBO', x + 34, 768, 16, '#8193b5', 700, 'monospace');
+  text(`×${Math.max(1, combo)}`, x + 34, 824, 44, '#ffe09c', 700, 'monospace');
+  text(mode === 'playing' ? 'KEEP THE LIGHT ALIVE' : '50 BRICKS. 3 CHANCES.', x + 34, 886, 16, '#7185a8', 700, 'monospace');
+}
+
+function drawOverlay() {
+  rect(field.x + 1, field.y + 1, field.w - 2, field.h - 2, 20, '#090e20d9');
+  const title = { menu: 'BREAK THE SPECTRUM.', paused: 'HOLD THAT THOUGHT.', won: 'SPECTRUM CLEARED!', lost: 'OUT OF LIGHT.' }[mode];
+  text(mode === 'menu' ? '01 / PRISM BREAK' : mode === 'paused' ? 'PAUSED' : 'RUN COMPLETE', 245, 480, 19, '#8cfff0', 700, 'monospace');
+  text(title, 240, 553, 54, '#f1f5ff', 900);
+  text(mode === 'menu' ? 'One paddle. Fifty prisms. Find your flow.' : mode === 'paused' ? 'Your next angle can wait.' : `Final score: ${score}  ·  Best: ${Math.max(best, score)}`, 245, 603, 25, '#9baac6');
+  rect(245, 650, 354, 65, 12, '#8cfff0');
+  text(mode === 'paused' ? 'SPACE  /  RESUME' : mode === 'menu' ? 'SPACE  /  LET’S PLAY' : 'SPACE  /  PLAY AGAIN', 271, 691, 21, '#092a2b', 700, 'monospace');
+  text('or click anywhere in the arena', 245, 759, 19, '#7587a6');
+}
+
+addEventListener('keydown', e => {
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if ([' ', 'ArrowLeft', 'ArrowRight', 'a', 'd', 'r'].includes(key)) e.preventDefault();
+  keys.add(key);
+  if (!e.repeat && key === ' ') toggle();
+  if (!e.repeat && key === 'r') { reset(); mode = 'playing'; }
+});
+addEventListener('keyup', e => keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
+addEventListener('blur', () => { keys.clear(); if (!auto && mode === 'playing') mode = 'paused'; });
+canvas.addEventListener('pointermove', e => {
+  if (auto) return;
+  const bounds = canvas.getBoundingClientRect();
+  paddle.x = clamp((e.clientX - bounds.left) * W / bounds.width, field.x + paddle.w / 2 + 6, field.x + field.w - paddle.w / 2 - 6);
+});
+canvas.addEventListener('pointerdown', e => { e.preventDefault(); canvas.focus(); if (mode !== 'playing') toggle(); });
+document.querySelector('#toggle').onclick = toggle;
+reset();
+if (auto) mode = 'playing';
+// The capture hook advances the same physics at exact frame intervals.
+window.prism = {
+  get state() { return { mode, score, lives, hits, ball: { ...ball }, paddle: { ...paddle } }; },
+  advance(seconds) { for (let t = 0; t < seconds - 0.000001; t += 1 / 120) update(Math.min(1 / 120, seconds - t)); draw(); }
+};
+let previous = performance.now();
+function frame(now) {
+  update(Math.min((now - previous) / 1000, 0.04)); previous = now;
+  draw(); requestAnimationFrame(frame);
+}
+if (!capture) requestAnimationFrame(frame);
+else draw();
+</script>
+</body>
+</html>

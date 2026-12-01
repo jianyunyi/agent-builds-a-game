@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prism Break / local film studio</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #090e1b; color: #f0f3ff; font-family: Arial, sans-serif; }
+.page { position: absolute; inset: 0; background: radial-gradient(ellipse at 80% 20%, #142e39 0, transparent 60%), #090e1b; }
+.label { position: absolute; left: 112px; top: 77px; font: bold 20px monospace; letter-spacing: 3px; color: #93f9e4; }
+.tag { position: absolute; top: 72px; right: 112px; color: #7c8eab; border: 1px solid #29394e; border-radius: 24px; padding: 14px 24px; font: 16px monospace; }
+.rule { position: absolute; left: 112px; right: 112px; top: 150px; height: 1px; background: #283549; }
+#prompt .eyebrow { position: absolute; left: 164px; top: 284px; font: 22px monospace; color: #7f91b0; }
+#prompt .copy { position: absolute; left: 164px; top: 354px; width: 1530px; font-size: 63px; line-height: 1.31; font-weight: 600; letter-spacing: -1.4px; }
+#typed { white-space: pre-wrap; }
+.caret { display: inline-block; width: 4px; height: 64px; margin-left: 9px; vertical-align: -8px; background: #93f9e4; }
+#prompt .foot { position: absolute; left: 164px; bottom: 180px; display: flex; gap: 18px; }
+.pill { font: 19px monospace; color: #9cabc4; border: 1px solid #2b3d54; border-radius: 8px; padding: 15px 20px; }
+.footer { position: absolute; bottom: 56px; left: 112px; font: 16px monospace; letter-spacing: 2px; color: #526682; }
+.edition { position: absolute; bottom: 56px; right: 112px; font: 16px monospace; color: #526682; }
+#editor { display: none; background: radial-gradient(ellipse at 20% 80%, #1a2235 0, transparent 60%), #090e1b; }
+.window { position: absolute; left: 112px; top: 184px; width: 1696px; height: 788px; border: 1px solid #32415a; border-radius: 17px; overflow: hidden; background: #101725; box-shadow: 0 24px 100px #0005; }
+.toolbar { height: 70px; background: #192234; display: flex; align-items: center; border-bottom: 1px solid #314059; }
+.dots { display: flex; gap: 10px; margin: 0 34px; }
+.dot { width: 13px; height: 13px; background: #ff7b90; border-radius: 50%; }
+.dot:nth-child(2) { background: #f3ca78; }
+.dot:nth-child(3) { background: #91dbc3; }
+.tab { height: 70px; line-height: 70px; padding: 0 35px; font: 20px/70px monospace; background: #101725; border-top: 2px solid #91f5df; color: #dfebfc; }
+#linecount { margin-left: auto; margin-right: 34px; font: 18px monospace; color: #8e9fbd; }
+.content { display: flex; height: 670px; }
+.tree { width: 255px; flex-shrink: 0; border-right: 1px solid #25314a; padding: 31px 25px; font: 18px/2.4 monospace; color: #657995; }
+.tree b { display: block; font: bold 13px monospace; letter-spacing: 2px; margin-bottom: 20px; color: #7283a0; }
+.selected { color: #a0ffe8; background: #17333a; border-radius: 5px; padding-left: 13px; margin-left: -13px; }
+#viewport { flex: 1; position: relative; overflow: hidden; padding-top: 18px; }
+#code { position: absolute; left: 0; right: 0; top: 18px; }
+.line { height: 25px; display: flex; font: 18px/25px monospace; white-space: pre; }
+.line:last-child { background: #8cf6dd0b; }
+.num { display: inline-block; text-align: right; width: 64px; padding-right: 21px; color: #4c607e; flex-shrink: 0; user-select: none; }
+.src { color: #c3cfe4; }
+.comment { color: #687f9e; }
+.string { color: #a2e1be; }
+.keyword { color: #c8a9ff; }
+.number { color: #f5c18b; }
+.status { height: 47px; border-top: 1px solid #27354b; display: flex; align-items: center; padding: 0 24px; font: 15px monospace; color: #6e86a4; gap: 22px; }
+.status .right { margin-left: auto; color: #92dbc9; }
+.progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #23344d; }
+#bar { width: 0; height: 100%; background: #91f5df; }
+</style>
+</head>
+<body>
+<main id="prompt" class="page">
+  <div class="label">01 / THE PROMPT</div><div class="tag">ONE PROMPT → ONE GAME</div><div class="rule"></div>
+  <div class="eyebrow">&gt; make something playable</div>
+  <div class="copy"><span id="typed"></span><span class="caret"></span></div>
+  <div class="foot"><span class="pill">ONE HTML FILE</span><span class="pill">ZERO LIBRARIES</span><span class="pill">REAL CONTROLS</span></div>
+  <div class="footer">PRISM BREAK / FROM WORDS TO PLAY</div><div class="edition">01 — 04</div>
+</main>
+<main id="editor" class="page">
+  <div class="label">02 / THE AGENT BUILDS</div><div class="tag">ACTUAL SOURCE / game/index.html</div><div class="rule"></div>
+  <div class="window">
+    <div class="toolbar"><div class="dots"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div><div class="tab">&lt;/&gt; &nbsp; index.html</div><div id="linecount"></div></div>
+    <div class="content"><aside class="tree"><b>PRISM BREAK</b><div>⌄ game</div><div class="selected"> &lt;/&gt; index.html</div><div style="margin-top:330px;font-size:14px;line-height:1.8">Canvas + JavaScript<br>Physics · input · bot</div></aside><div id="viewport"><div id="code"></div></div></div>
+    <div class="status"><span>HTML</span><span>UTF-8</span><span>Self-contained</span><span class="right" id="percent"></span></div>
+    <div class="progress"><div id="bar"></div></div>
+  </div>
+  <div class="footer">THE FILE YOU SEE IS THE GAME YOU PLAY.</div><div class="edition">02 — 04</div>
+</main>
+<script>
+let source = [], promptText = '';
+const escapeHTML = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+function highlight(line) {
+  if (line.trimStart().startsWith('//')) return `<span class="comment">${escapeHTML(line)}</span>`;
+  return line.split(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`|\b(?:const|let|function|if|else|for|return|true|false|new|try|catch|continue|break)\b|\b\d+(?:\.\d+)?\b)/g).map(token => {
+    const cls = /^["'`]/.test(token) ? 'string' : /^(const|let|function|if|else|for|return|true|false|new|try|catch|continue|break)$/.test(token) ? 'keyword' : /^\d/.test(token) ? 'number' : '';
+    return cls ? `<span class="${cls}">${escapeHTML(token)}</span>` : escapeHTML(token);
+  }).join('');
+}
+window.studio = {
+  init(prompt, code) { promptText = prompt; source = code.trimEnd().split('\n'); },
+  prompt(t) {
+    document.querySelector('#prompt').style.display = 'block'; document.querySelector('#editor').style.display = 'none';
+    document.querySelector('#typed').textContent = promptText.slice(0, Math.floor(promptText.length * Math.min(1, t / 1.65)));
+    document.querySelector('.caret').style.opacity = Math.floor(t * 2.5) % 2 ? '0' : '1';
+  },
+  editor(t) {
+    document.querySelector('#prompt').style.display = 'none'; document.querySelector('#editor').style.display = 'block';
+    const progress = Math.min(1, t / 13.2);
+    const count = Math.max(1, Math.ceil(source.length * progress));
+    const start = Math.max(0, count - 25);
+    document.querySelector('#code').innerHTML = source.slice(start, count).map((line, i) => `<div class="line"><span class="num">${start + i + 1}</span><span class="src">${highlight(line)}</span></div>`).join('');
+    document.querySelector('#linecount').textContent = `${count} / ${source.length} lines`;
+    document.querySelector('#percent').textContent = `${Math.round(progress * 100)}% written`;
+    document.querySelector('#bar').style.width = `${progress * 100}%`;
+  }
+};
+</script>
+</body>
+</html>
